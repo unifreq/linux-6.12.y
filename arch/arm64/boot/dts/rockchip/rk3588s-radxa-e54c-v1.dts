@@ -13,6 +13,10 @@
 	model = "Radxa E54C V1.0";
 };
 
+&eeprom_24c16 {
+	/delete-property/ wp-gpios;
+};
+
 &i2c4 {
 	status = "disabled";
 	/delete-node/ usb-typec@22;
@@ -20,31 +24,29 @@
 };
 
 &i2c5 {
-	clock-frequency = <400000>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c5m2_xfer>;
 	status = "okay";
 
-	fusb302: usb-typec@22 {
-		status = "okay";
+	usbc0: usb-typec@22 {
 		compatible = "fcs,fusb302";
 		reg = <0x22>;
 		interrupt-parent = <&gpio1>;
-		interrupts = <RK_PA7 IRQ_TYPE_EDGE_FALLING>;
+		interrupts = <RK_PA7 IRQ_TYPE_LEVEL_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&fusb302_int_l>;
 		vbus-supply = <&vbus_typec0>;
 
-		typec0_connect: connector {
+		usb_con: connector {
 			compatible = "usb-c-connector";
 			label = "USB-C";
+			data-role = "dual";
+			op-sink-microwatt = <1000000>;
 			power-role = "dual";
-			try-power-role = "sink";
+			pd-revision = /bits/ 8 <0x2 0x0 0x1 0x2>;
+			sink-pdos = <PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
 			source-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>;
-			sink-pdos = <PDO_FIXED(5000, 5000, PDO_FIXED_USB_COMM)
-				     PDO_VAR(5000, 20000, 5000)
-				     PDO_PPS_APDO(5000, 20000, 5000)>;
-			op-sink-microwatt = <100000000>;
+			try-power-role = "sink";
 
 			ports {
 				#address-cells = <1>;
@@ -52,25 +54,22 @@
 
 				port@0 {
 					reg = <0>;
-
-					usbc0_orien_sw: endpoint {
-						remote-endpoint = <&usbdp_phy0_orientation_switch>;
+					usbc0_hs: endpoint {
+						remote-endpoint = <&usb_host0_xhci_drd_sw>;
 					};
 				};
 
 				port@1 {
 					reg = <1>;
-
-					usbc0_role_sw: endpoint {
-						remote-endpoint = <&dwc3_0_role_switch>;
+					usbc0_ss: endpoint {
+						remote-endpoint = <&usbdp_phy0_typec_ss>;
 					};
 				};
 
 				port@2 {
 					reg = <2>;
-
-					dp_altmode_mux: endpoint {
-						remote-endpoint = <&usbdp_phy0_dp_altmode_mux>;
+					usbc0_sbu: endpoint {
+						remote-endpoint = <&usbdp_phy0_typec_sbu>;
 					};
 				};
 			};
@@ -86,5 +85,6 @@
 		interrupts = <RK_PB0 IRQ_TYPE_LEVEL_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&hym8563_int_l>;
+		wakeup-source;
 	};
 };
