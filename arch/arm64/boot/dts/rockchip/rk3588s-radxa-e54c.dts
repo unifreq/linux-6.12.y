@@ -17,7 +17,7 @@
 / {
 	/* Ver 1.2 20250328 */
 	model = "Radxa E54C";
-	compatible = "radxa,e54c", "rockchip,rk3582", "rockchip,rk3588s", "rockchip,rk3588";
+	compatible = "radxa,e54c", "rockchip,rk3582", "rockchip,rk3588s";
 
 	aliases {
 		mmc0 = &sdmmc;
@@ -57,33 +57,56 @@
 		compatible = "gpio-leds";
 
 		sys_led:  sys-led {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_STATUS;
 			gpios = <&gpio0 RK_PC6 GPIO_ACTIVE_HIGH>;
 			label = "green:sys";
 			linux,default-trigger = "heartbeat";
-		};
-
-		wan_led: wan-led {
-			gpios = <&gpio3 RK_PC4 GPIO_ACTIVE_LOW>;
-			label = "green:wan";
-			linux,default-trigger = "netdev";
+			pinctrl-names = "default";
+			pinctrl-0 = <&sys_led_pin>;
 		};
 
 		lan1_led: lan1-led {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_LAN;
+			function-enumerator = <1>;
 			gpios = <&gpio0 RK_PD3 GPIO_ACTIVE_LOW>;
 			label = "green:lan1";
 			linux,default-trigger = "netdev";
+			pinctrl-names = "default";
+			pinctrl-0 = <&lan1_led_pin>;
 		};
 
 		lan2_led: lan2-led {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_LAN;
+			function-enumerator = <2>;
 			gpios = <&gpio1 RK_PB6 GPIO_ACTIVE_LOW>;
 			label = "green:lan2";
 			linux,default-trigger = "netdev";
+			pinctrl-names = "default";
+			pinctrl-0 = <&lan2_led_pin>;
 		};
 
 		lan3_led: lan3-led {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_LAN;
+			function-enumerator = <3>;
 			gpios = <&gpio1 RK_PB7 GPIO_ACTIVE_LOW>;
 			label = "green:lan3";
 			linux,default-trigger = "netdev";
+			pinctrl-names = "default";
+			pinctrl-0 = <&lan3_led_pin>;
+		};
+
+		wan_led: wan-led {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_WAN;
+			gpios = <&gpio3 RK_PC4 GPIO_ACTIVE_LOW>;
+			label = "green:wan";
+			linux,default-trigger = "netdev";
+			pinctrl-names = "default";
+			pinctrl-0 = <&wan_led_pin>;
 		};
 	};
 
@@ -262,7 +285,7 @@
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
 		enable-active-high;
-		gpio = <&gpio4 RK_PB5 GPIO_ACTIVE_HIGH>;
+		gpios = <&gpio4 RK_PB5 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&vcc5v0_usb_hub_en>;
 		vin-supply = <&vcc_sysin>;
@@ -280,7 +303,7 @@
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
 		enable-active-high;
-		gpio = <&gpio0 RK_PD4 GPIO_ACTIVE_HIGH>;
+		gpios = <&gpio0 RK_PD4 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&vcc5v0_usb3_host_en>;
 		vin-supply = <&vcc_sysin>;
@@ -292,15 +315,23 @@
 	 * output: 3v3 to RTL8367RB AVDDH, 1v1 to RTL8367RB AVDDL
 	 * enabled by GPIO3_A6
 	 */
-	vcc3v3_switch: regulator-vcc3v3-switch {
+	avddh_3v3: regulator-avddh-3v3 {
 		compatible = "regulator-fixed";
-		regulator-name = "vcc3v3_switch";
+		regulator-name = "avddh-3v3";
 		regulator-min-microvolt = <3300000>;
 		regulator-max-microvolt = <3300000>;
 		enable-active-high;
-		gpio = <&gpio3 RK_PA6 GPIO_ACTIVE_HIGH>;
+		gpios = <&gpio3 RK_PA6 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&rtl8367rb_power_en>;
+		vin-supply = <&vcc_5v0>;
+	};
+
+	avddl_1v1: regulator-avddl-1v1 {
+		compatible = "regulator-fixed";
+		regulator-name = "avddl-1v1";
+		regulator-min-microvolt = <1100000>;
+		regulator-max-microvolt = <1100000>;
 		vin-supply = <&vcc_5v0>;
 	};
 
@@ -373,11 +404,12 @@
  * first. Obviously this is not a DSA driver bug.
  */
 &gmac1 {
-	status = "okay";
-	label = "eth0";
-	phy-mode = "rgmii-rxid";
-	phy-supply = <&vcc3v3_switch>;
 	clock_in_out = "output";
+
+	label = "eth0";
+
+	phy-mode = "rgmii-rxid";
+	phy-supply = <&avddh_3v3>;
 
 	pinctrl-names = "default";
 	pinctrl-0 = <&gmac1_miim
@@ -392,6 +424,8 @@
 
 	tx_delay = <0x3f>;
 	rx_delay = <0x10>;
+
+	status = "okay";
 
 	fixed-link {
 		speed = <1000>;
@@ -714,6 +748,28 @@
 	keys {
 		user_key: user-key {
 			rockchip,pins = <0 RK_PB2 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	leds {
+		lan1_led_pin: lan1-led-pin {
+			rockchip,pins = <0 RK_PD3 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		lan2_led_pin: lan2-led-pin {
+			rockchip,pins = <1 RK_PB6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		lan3_led_pin: lan3-led-pin {
+			rockchip,pins = <1 RK_PB7 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		sys_led_pin: sys-led-pin {
+			rockchip,pins = <0 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		wan_led_pin: wan-led-pin {
+			rockchip,pins = <3 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
 
