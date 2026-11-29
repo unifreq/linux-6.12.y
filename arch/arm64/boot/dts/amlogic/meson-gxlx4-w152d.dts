@@ -197,8 +197,9 @@
 			#size-cells = <0>;
 
 			phy8: ethernet-phy@8 {
-				/* Let phylib read the ID over MDIO during this test. */
-				compatible = "ethernet-phy-ieee802.3-c22";
+				/* The internal PHY can report revision 0 over MDIO. */
+				compatible = "ethernet-phy-id0180.3301",
+					     "ethernet-phy-ieee802.3-c22";
 				reg = <8>;
 				max-speed = <100>;
 				interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>;
