@@ -270,3 +270,10 @@ config ARM_PXA2xx_CPUFREQ
 	  This add the CPUFreq driver support for Intel PXA2xx SOCs.
 
 	  If in doubt, say N.
+
+config ARM_W152D_CPUFREQ
+	tristate "ZTE W152D CPU frequency scaling"
+	depends on ARCH_MESON && ARM64 && OF
+	help
+	  Scale the CPU and DSU clocks and CPU supply on the ZTE W152D
+	  using the factory secure firmware and its supported OPP table.

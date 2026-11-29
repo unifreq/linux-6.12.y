@@ -36,7 +36,7 @@
 			no-map;
 		};
 
-		secmon@5000000 {
+		secmon: secmon@5000000 {
 			reg = <0x0 0x05000000 0x0 0x3400000>;
 			no-map;
 		};
@@ -385,3 +385,5 @@
 		};
 	};
 };
+
+#include "meson-gxlx4-w152d-features.dtsi"
