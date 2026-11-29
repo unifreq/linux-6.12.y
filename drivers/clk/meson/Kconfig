@@ -221,3 +221,9 @@ config COMMON_CLK_GXLX4
 	select REGMAP_MMIO
 	help
 	  Support the clock controller on Amlogic GXLX4 (S905L4).
+
+config COMMON_CLK_W152D_MALI
+	tristate "ZTE W152D Mali-450 clock controller"
+	depends on ARCH_MESON && ARM64 && OF
+	help
+	  Provide the Mali-450 bus and core clocks on the ZTE W152D.

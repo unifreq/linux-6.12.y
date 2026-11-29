@@ -499,4 +499,11 @@ config LOONGSON2_THERMAL
 	  is higher than the high temperature threshold or lower than the low
 	  temperature threshold, the interrupt will occur.
 
+config AMLOGIC_W152D_THERMAL
+	tristate "Amlogic W152D SoC temperature sensor"
+	depends on ARCH_MESON && ARM64 && OF
+	help
+	  Read the ZTE W152D SoC temperature using factory calibration
+	  supplied by its secure firmware.
+
 endif

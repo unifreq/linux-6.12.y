@@ -15,6 +15,13 @@
 		regulator-max-microvolt = <3300000>;
 		regulator-always-on;
 	};
+	emmc_vqmmc: regulator-emmc-vqmmc {
+		compatible = "regulator-fixed";
+		regulator-name = "emmc-vqmmc";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
 };
 
 &{/soc} {
@@ -27,10 +34,13 @@
 		clocks = <&sys_clk>, <&xtal>, <&gp0_pll>;
 		clock-names = "core", "clkin0", "clkin1";
 		vmmc-supply = <&emmc_vmmc>;
+		vqmmc-supply = <&emmc_vqmmc>;
 		pinctrl-names = "default";
 		pinctrl-0 = <>;
 		bus-width = <8>;
-		max-frequency = <4000000>;
+		cap-mmc-highspeed;
+		mmc-hs200-1_8v;
+		max-frequency = <200000000>;
 		no-sd;
 		no-sdio;
 		non-removable;
