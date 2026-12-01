@@ -1182,12 +1182,7 @@ static int meson_mmc_probe(struct platform_device *pdev)
 
 	mmc->caps |= MMC_CAP_CMD23;
 
-	/*
-	 * The controller waits for R1b busy in hardware, but only up to the
-	 * CMD_CFG timeout field. Tell the core the limit so that longer erase
-	 * and cache-flush waits are done with R1 + CMD13 polling instead of
-	 * timing out here.
-	 */
+	/* The longest busy wait the CMD_CFG timeout field can hold. */
 	mmc->max_busy_timeout = SD_EMMC_CMD_TIMEOUT_MAX;
 
 	if (mmc->caps & MMC_CAP_SDIO_IRQ)
