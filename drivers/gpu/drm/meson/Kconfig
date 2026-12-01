@@ -27,3 +27,13 @@ config DRM_MESON_DW_MIPI_DSI
 	default y if DRM_MESON
 	select DRM_DW_MIPI_DSI
 	select GENERIC_PHY_MIPI_DPHY
+
+config DRM_W152D
+	tristate "ZTE W152D firmware-initialized HDMI display"
+	depends on DRM_MESON && ARM64 && OF
+	select DRM_CLIENT_SELECTION
+	select DRM_KMS_HELPER
+	select DRM_GEM_DMA_HELPER
+	help
+	  Provide DRM scanout and a framebuffer console on a ZTE W152D
+	  when the factory boot firmware has configured HDMI timing.
