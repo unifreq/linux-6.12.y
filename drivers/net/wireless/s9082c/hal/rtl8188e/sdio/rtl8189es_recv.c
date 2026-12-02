@@ -1,0 +1,621 @@
+/******************************************************************************
+ *
+ * Copyright(c) 2007 - 2017 Realtek Corporation.
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of version 2 of the GNU General Public License as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ *****************************************************************************/
+#define _RTL8189ES_RECV_C_
+
+#include <drv_conf.h>
+#include <drv_types.h>
+#include <recv_osdep.h>
+#include <rtl8188e_hal.h>
+
+/* S9082C-DIAG: rein passive RX-Statistik (monotone Zaehler, 1-Hz-Ausgabe).
+ * Keine Register-Writes, kein RF-Readback, kein printk im IRQ/Tasklet-Pfad
+ * ausser der 1-Hz-Work-Zeile. Zaehlt nur, was ohnehin schon anfaengt. */
+#define CONFIG_S9082C_RXSTAT 0
+
+static void rtl8188es_recv_tasklet(unsigned long priv);
+
+#if CONFIG_S9082C_RXSTAT
+#include <linux/workqueue.h>
+struct s9082c_rxstat {
+	atomic_t	bufs;	/* erfolgreich eingelesene SDIO-RX-Puffer */
+	atomic64_t	bytes;	/* Bytes dieser Puffer */
+	atomic_t	norm;	/* normal zugestellte RX-Frames */
+	atomic_t	crc;	/* CRC-Fehler */
+	atomic_t	icv;	/* ICV-Fehler */
+	atomic_t	bcn;	/* Beacons (hdr[0]==0x80), BSSID-unabhaengig */
+	atomic_t	prb;	/* Probe-Responses (hdr[0]==0x50) */
+	atomic_t	alex;	/* Ziel-BSSID 3c:a6:2f:06:2d:f7 */
+	atomic_t	r0;	/* pkt_rpt_type == 0 (NORMAL_RX) */
+	atomic_t	r1;	/* pkt_rpt_type == 1 (TX_REPORT1/CCX) */
+	atomic_t	r2;	/* pkt_rpt_type == 2 (TX_REPORT2) */
+	atomic_t	r3;	/* pkt_rpt_type == 3 (HIS_REPORT) */
+};
+static struct s9082c_rxstat s9rxstat;
+static struct delayed_work s9rxstat_work;
+static PADAPTER s9rxstat_adapter;
+
+static void s9082c_rxstat_fn(struct work_struct *w)
+{
+	PADAPTER padapter = s9rxstat_adapter;
+	if (padapter) {
+		u8 ch = GET_HAL_DATA(padapter)->current_channel;
+		pr_info("S9STAT: bufs=%d bytes=%lld norm=%d crc=%d icv=%d bcn=%d prb=%d alex=%d r0=%d r1=%d r2=%d r3=%d ch=%u\n",
+			atomic_read(&s9rxstat.bufs), (long long)atomic64_read(&s9rxstat.bytes),
+			atomic_read(&s9rxstat.norm), atomic_read(&s9rxstat.crc),
+			atomic_read(&s9rxstat.icv), atomic_read(&s9rxstat.bcn),
+			atomic_read(&s9rxstat.prb), atomic_read(&s9rxstat.alex),
+			atomic_read(&s9rxstat.r0), atomic_read(&s9rxstat.r1),
+			atomic_read(&s9rxstat.r2), atomic_read(&s9rxstat.r3), ch);
+	}
+	schedule_delayed_work(&s9rxstat_work, HZ);
+}
+#endif
+
+static s32 initrecvbuf(struct recv_buf *precvbuf, PADAPTER padapter)
+{
+	_rtw_init_listhead(&precvbuf->list);
+	_rtw_spinlock_init(&precvbuf->recvbuf_lock);
+
+	precvbuf->adapter = padapter;
+
+	return _SUCCESS;
+}
+
+static void freerecvbuf(struct recv_buf *precvbuf)
+{
+	_rtw_spinlock_free(&precvbuf->recvbuf_lock);
+}
+
+/*
+ * Initialize recv private variable for hardware dependent
+ * 1. recv buf
+ * 2. recv tasklet
+ *
+ */
+s32 rtl8188es_init_recv_priv(PADAPTER padapter)
+{
+	s32			res;
+	u32			i, n;
+	u32 max_recvbuf_sz = 0;
+	struct recv_priv	*precvpriv;
+	struct recv_buf		*precvbuf;
+
+
+	res = _SUCCESS;
+	precvpriv = &padapter->recvpriv;
+
+	/* 3 1. init recv buffer */
+	_rtw_init_queue(&precvpriv->free_recv_buf_queue);
+	_rtw_init_queue(&precvpriv->recv_buf_pending_queue);
+
+	n = NR_RECVBUFF * sizeof(struct recv_buf) + 4;
+	precvpriv->pallocated_recv_buf = rtw_zmalloc(n);
+	if (precvpriv->pallocated_recv_buf == NULL) {
+		res = _FAIL;
+		goto exit;
+	}
+
+	precvpriv->precv_buf = (u8 *)N_BYTE_ALIGMENT((SIZE_PTR)(precvpriv->pallocated_recv_buf), 4);
+
+	/* init each recv buffer */
+	precvbuf = (struct recv_buf *)precvpriv->precv_buf;
+	for (i = 0; i < NR_RECVBUFF; i++) {
+		res = initrecvbuf(precvbuf, padapter);
+		if (res == _FAIL)
+			break;
+
+		res = rtw_os_recvbuf_resource_alloc(padapter, precvbuf);
+		if (res == _FAIL) {
+			freerecvbuf(precvbuf);
+			break;
+		}
+
+#ifdef CONFIG_SDIO_RX_COPY
+		if (precvbuf->pskb == NULL) {
+			SIZE_PTR tmpaddr = 0;
+			SIZE_PTR alignment = 0;
+
+			rtw_hal_get_def_var(padapter, HAL_DEF_MAX_RECVBUF_SZ,
+					    &max_recvbuf_sz);
+
+			if (max_recvbuf_sz == 0)
+				max_recvbuf_sz = MAX_RECVBUF_SZ;
+
+			precvbuf->pskb = rtw_skb_alloc(max_recvbuf_sz +
+						       RECVBUFF_ALIGN_SZ);
+
+			if (precvbuf->pskb) {
+				precvbuf->pskb->dev = padapter->pnetdev;
+
+				tmpaddr = (SIZE_PTR)precvbuf->pskb->data;
+				alignment = tmpaddr & (RECVBUFF_ALIGN_SZ - 1);
+				skb_reserve(precvbuf->pskb, (RECVBUFF_ALIGN_SZ - alignment));
+
+				precvbuf->phead = precvbuf->pskb->head;
+				precvbuf->pdata = precvbuf->pskb->data;
+				precvbuf->ptail = skb_tail_pointer(precvbuf->pskb);
+				precvbuf->pend = skb_end_pointer(precvbuf->pskb);
+				precvbuf->len = 0;
+			}
+
+			if (precvbuf->pskb == NULL)
+				RTW_INFO("%s: alloc_skb fail!\n", __FUNCTION__);
+		}
+#endif
+
+		rtw_list_insert_tail(&precvbuf->list, &precvpriv->free_recv_buf_queue.queue);
+
+		precvbuf++;
+	}
+	precvpriv->free_recv_buf_queue_cnt = i;
+
+	if (res == _FAIL)
+		goto initbuferror;
+
+	/* 3 2. init tasklet */
+	tasklet_init(&precvpriv->recv_tasklet,
+		     rtl8188es_recv_tasklet,
+		     (unsigned long)padapter);
+#if CONFIG_S9082C_RXSTAT
+	/* S9082C-DIAG: 1-Hz-Statistik starten (rein passiv) */
+	s9rxstat_adapter = padapter;
+	INIT_DELAYED_WORK(&s9rxstat_work, s9082c_rxstat_fn);
+	schedule_delayed_work(&s9rxstat_work, HZ);
+#endif
+	goto exit;
+
+initbuferror:
+	precvbuf = (struct recv_buf *)precvpriv->precv_buf;
+	if (precvbuf) {
+		n = precvpriv->free_recv_buf_queue_cnt;
+		precvpriv->free_recv_buf_queue_cnt = 0;
+		for (i = 0; i < n ; i++) {
+			rtw_list_delete(&precvbuf->list);
+			rtw_os_recvbuf_resource_free(padapter, precvbuf);
+			freerecvbuf(precvbuf);
+			precvbuf++;
+		}
+		precvpriv->precv_buf = NULL;
+	}
+
+	if (precvpriv->pallocated_recv_buf) {
+		n = NR_RECVBUFF * sizeof(struct recv_buf) + 4;
+		rtw_mfree(precvpriv->pallocated_recv_buf, n);
+		precvpriv->pallocated_recv_buf = NULL;
+	}
+
+exit:
+	return res;
+}
+
+/*
+ * Free recv private variable of hardware dependent
+ * 1. recv buf
+ * 2. recv tasklet
+ *
+ */
+void rtl8188es_free_recv_priv(PADAPTER padapter)
+{
+	u32			i, n;
+	struct recv_priv	*precvpriv;
+	struct recv_buf		*precvbuf;
+
+
+	precvpriv = &padapter->recvpriv;
+
+	/* 3 1. kill tasklet */
+#ifdef PLATFORM_LINUX
+	tasklet_kill(&precvpriv->recv_tasklet);
+#endif
+#if CONFIG_S9082C_RXSTAT
+	cancel_delayed_work_sync(&s9rxstat_work);
+	s9rxstat_adapter = NULL;
+#endif
+
+	/* 3 2. free all recv buffers */
+	precvbuf = (struct recv_buf *)precvpriv->precv_buf;
+	if (precvbuf) {
+		n = NR_RECVBUFF;
+		precvpriv->free_recv_buf_queue_cnt = 0;
+		for (i = 0; i < n ; i++) {
+			rtw_list_delete(&precvbuf->list);
+			rtw_os_recvbuf_resource_free(padapter, precvbuf);
+			freerecvbuf(precvbuf);
+			precvbuf++;
+		}
+		precvpriv->precv_buf = NULL;
+	}
+
+	if (precvpriv->pallocated_recv_buf) {
+		n = NR_RECVBUFF * sizeof(struct recv_buf) + 4;
+		rtw_mfree(precvpriv->pallocated_recv_buf, n);
+		precvpriv->pallocated_recv_buf = NULL;
+	}
+}
+
+#ifdef CONFIG_SDIO_RX_COPY
+static void rtl8188es_recv_tasklet(unsigned long priv)
+{
+	PADAPTER			padapter;
+	PHAL_DATA_TYPE		pHalData;
+	struct recv_priv		*precvpriv;
+	struct recv_buf		*precvbuf;
+	union recv_frame		*precvframe;
+	struct recv_frame_hdr	*phdr;
+	struct rx_pkt_attrib	*pattrib;
+	u8		*ptr;
+	u32		pkt_offset;
+	s32		transfer_len;
+	u8		rx_report_sz = 0;
+
+	padapter = (PADAPTER)priv;
+	pHalData = GET_HAL_DATA(padapter);
+	precvpriv = &padapter->recvpriv;
+
+	do {
+		if (RTW_CANNOT_RUN(padapter)) {
+			RTW_INFO("recv_tasklet => bDriverStopped or bSurpriseRemoved\n");
+			break;
+		}
+
+		precvbuf = rtw_dequeue_recvbuf(&precvpriv->recv_buf_pending_queue);
+		if (NULL == precvbuf)
+			break;
+
+		transfer_len = (s32)precvbuf->len;
+		ptr = precvbuf->pdata;
+
+#if CONFIG_S9082C_RXSTAT
+		/* erfolgreich eingelesener SDIO-RX-Puffer (kein zusaetzl. SDIO-Zugriff) */
+		atomic_inc(&s9rxstat.bufs);
+		atomic64_add(transfer_len, &s9rxstat.bytes);
+#endif
+
+		do {
+			precvframe = rtw_alloc_recvframe(&precvpriv->free_recv_queue);
+			if (precvframe == NULL) {
+				rtw_enqueue_recvbuf_to_head(precvbuf, &precvpriv->recv_buf_pending_queue);
+
+				/* The case of can't allocte recvframe should be temporary, */
+				/* schedule again and hope recvframe is available next time. */
+#ifdef PLATFORM_LINUX
+				tasklet_schedule(&precvpriv->recv_tasklet);
+#endif
+				return;
+			}
+
+			/* rx desc parsing */
+			rtl8188e_query_rx_desc_status(precvframe, (struct recv_stat *)ptr);
+
+			pattrib = &precvframe->u.hdr.attrib;
+
+#if CONFIG_S9082C_RXSTAT
+			/* S9082C-DIAG: monotone Zaehler, BSSID-unabhaengig, vor crc_err-Break.
+			 * Kein printk im Tasklet (nur 1-Hz-Work-Zeile + Einmal-Dump erste 5 Puffer). */
+			{
+				u8 _rtype = pattrib->pkt_rpt_type;
+				static u8 _dump_cnt;
+
+				if (_rtype == 0)
+					atomic_inc(&s9rxstat.r0);
+				else if (_rtype == 1)
+					atomic_inc(&s9rxstat.r1);
+				else if (_rtype == 2)
+					atomic_inc(&s9rxstat.r2);
+				else
+					atomic_inc(&s9rxstat.r3);
+
+				/* S9DUMP: nur NORMAL_RX (rpt=0), erste 10, mit hdr[0..7] */
+				if (_rtype == 0 && _dump_cnt < 10) {
+					u32 _rsz = RXDESC_SIZE + pattrib->drvinfo_sz;
+					u8 *hdr;
+					if (rtw_hal_rcr_check(padapter, RCR_APP_BA_SSN))
+						_rsz += 4;
+					hdr = ptr + _rsz + pattrib->shift_sz;
+					_dump_cnt++;
+					pr_info("S9DUMP: pkt_len=%u drvinfo=%u shift=%u rate=%u crc=%u ch=%u hdr=%8ph\n",
+						pattrib->pkt_len, pattrib->drvinfo_sz,
+						pattrib->shift_sz, pattrib->data_rate,
+						pattrib->crc_err,
+						GET_HAL_DATA(padapter)->current_channel, hdr);
+				}
+			}
+			if (pattrib->pkt_len >= 24) {
+				u32 _rsz = RXDESC_SIZE + pattrib->drvinfo_sz;
+				if (rtw_hal_rcr_check(padapter, RCR_APP_BA_SSN))
+					_rsz += 4;
+				if (((u32)transfer_len) >= (_rsz + pattrib->shift_sz + 24)) {
+					u8 *hdr = ptr + _rsz + pattrib->shift_sz;
+					u8 b0 = hdr[16], b1 = hdr[17], b2 = hdr[18];
+					u8 b3 = hdr[19], b4 = hdr[20], b5 = hdr[21];
+					atomic_inc(&s9rxstat.norm);
+					if (pattrib->crc_err)
+						atomic_inc(&s9rxstat.crc);
+					if (pattrib->icv_err)
+						atomic_inc(&s9rxstat.icv);
+					if (hdr[0] == 0x80)
+						atomic_inc(&s9rxstat.bcn);
+					else if (hdr[0] == 0x50)
+						atomic_inc(&s9rxstat.prb);
+					if (b0 == 0x3c && b1 == 0xa6 && b2 == 0x2f &&
+					    b3 == 0x06 && b4 == 0x2d && b5 == 0xf7)
+						atomic_inc(&s9rxstat.alex);
+				}
+			}
+#endif
+
+			/* fix Hardware RX data error, drop whole recv_buffer */
+			if (!rtw_hal_rcr_check(padapter, RCR_ACRC32) && pattrib->crc_err) {
+#if !(MP_DRIVER == 1)
+				RTW_INFO("%s()-%d: RX Warning! rx CRC ERROR !!\n", __FUNCTION__, __LINE__);
+#endif
+				rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+				break;
+			}
+
+			if (rtw_hal_rcr_check(padapter, RCR_APP_BA_SSN))
+				rx_report_sz = RXDESC_SIZE + 4 + pattrib->drvinfo_sz;
+			else
+				rx_report_sz = RXDESC_SIZE + pattrib->drvinfo_sz;
+
+			pkt_offset = rx_report_sz + pattrib->shift_sz + pattrib->pkt_len;
+
+			if ((pattrib->pkt_len == 0) || (pkt_offset > transfer_len)) {
+				if (printk_ratelimit())
+					RTW_INFO("%s()-%d: RX Warning!,pkt_len==0 or pkt_offset(%d)> transfoer_len(%d)\n", __FUNCTION__, __LINE__, pkt_offset, transfer_len);
+				rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+				break;
+			}
+
+			if ((pattrib->crc_err) || (pattrib->icv_err)) {
+#ifdef CONFIG_MP_INCLUDED
+				if (padapter->registrypriv.mp_mode == 1) {
+					if ((check_fwstate(&padapter->mlmepriv, WIFI_MP_STATE) == _TRUE)) { /* &&(padapter->mppriv.check_mp_pkt == 0)) */
+						if (pattrib->crc_err == 1)
+							padapter->mppriv.rx_crcerrpktcount++;
+					}
+				}
+#endif
+
+				RTW_INFO("%s: crc_err=%d icv_err=%d, skip!\n", __FUNCTION__, pattrib->crc_err, pattrib->icv_err);
+				rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+			} else {
+#ifdef CONFIG_RX_PACKET_APPEND_FCS
+				if (check_fwstate(&padapter->mlmepriv, WIFI_MONITOR_STATE) == _FALSE)
+					if ((pattrib->pkt_rpt_type == NORMAL_RX) && rtw_hal_rcr_check(padapter, RCR_APPFCS))
+						pattrib->pkt_len -= IEEE80211_FCS_LEN;
+#endif
+
+				if (rtw_os_alloc_recvframe(padapter, precvframe,
+					(ptr + rx_report_sz + pattrib->shift_sz), precvbuf->pskb) == _FAIL) {
+					rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+					break;
+				}
+				recvframe_put(precvframe, pattrib->pkt_len);
+				/* recvframe_pull(precvframe, drvinfo_sz + RXDESC_SIZE); */
+
+
+				/* update drv info */
+				if (rtw_hal_rcr_check(padapter, RCR_APP_BA_SSN)) {
+					/* rtl8723s_update_bassn(padapter, (ptr + RXDESC_SIZE)); */
+				}
+
+				if (pattrib->pkt_rpt_type == NORMAL_RX) /* Normal rx packet */
+					pre_recv_entry(precvframe, pattrib->physt ? (ptr + rx_report_sz - pattrib->drvinfo_sz) : NULL);
+				else { /* pkt_rpt_type == TX_REPORT1-CCX, TX_REPORT2-TX RTP,HIS_REPORT-USB HISR RTP */
+
+					/* enqueue recvframe to txrtp queue */
+					if (pattrib->pkt_rpt_type == TX_REPORT1) {
+						/* RTW_INFO("rx CCX\n"); */
+						/* CCX-TXRPT ack for xmit mgmt frames. */
+						handle_txrpt_ccx_88e(padapter, precvframe->u.hdr.rx_data);
+					} else if (pattrib->pkt_rpt_type == TX_REPORT2) {
+						/* printk("rx TX RPT\n"); */
+						odm_ra_tx_rpt2_handle_8188e(
+							&pHalData->odmpriv,
+							precvframe->u.hdr.rx_data,
+							pattrib->pkt_len,
+							pattrib->MacIDValidEntry[0],
+							pattrib->MacIDValidEntry[1]
+						);
+
+					}
+					/*
+					else if(pattrib->pkt_rpt_type == HIS_REPORT){
+						printk("rx USB HISR\n");
+					}*/
+
+					rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+
+				}
+			}
+
+			/* Page size of receive package is 128 bytes alignment =>DMA AGG */
+
+			pkt_offset = _RND128(pkt_offset);
+			transfer_len -= pkt_offset;
+			ptr += pkt_offset;
+			precvframe = NULL;
+		} while (transfer_len > 0);
+
+		precvbuf->len = 0;
+
+		rtw_enqueue_recvbuf(precvbuf, &precvpriv->free_recv_buf_queue);
+	} while (1);
+
+}
+#else
+static void rtl8188es_recv_tasklet(unsigned long priv)
+{
+	PADAPTER				padapter;
+	PHAL_DATA_TYPE			pHalData;
+	struct recv_priv		*precvpriv;
+	struct recv_buf			*precvbuf;
+	union recv_frame		*precvframe;
+	struct recv_frame_hdr	*phdr;
+	struct rx_pkt_attrib	*pattrib;
+	u8		*ptr;
+	_pkt		*ppkt;
+	u32		pkt_offset;
+
+	padapter = (PADAPTER)priv;
+	pHalData = GET_HAL_DATA(padapter);
+	precvpriv = &padapter->recvpriv;
+
+	do {
+		precvbuf = rtw_dequeue_recvbuf(&precvpriv->recv_buf_pending_queue);
+		if (NULL == precvbuf)
+			break;
+
+		ptr = precvbuf->pdata;
+
+		while (ptr < precvbuf->ptail) {
+			precvframe = rtw_alloc_recvframe(&precvpriv->free_recv_queue);
+			if (precvframe == NULL) {
+				rtw_enqueue_recvbuf_to_head(precvbuf, &precvpriv->recv_buf_pending_queue);
+
+				/* The case of can't allocte recvframe should be temporary, */
+				/* schedule again and hope recvframe is available next time. */
+#ifdef PLATFORM_LINUX
+				tasklet_schedule(&precvpriv->recv_tasklet);
+#endif
+				return;
+			}
+
+			phdr = &precvframe->u.hdr;
+			pattrib = &phdr->attrib;
+
+			/* rx desc parsing */
+			rtl8188e_query_rx_desc_status(precvframe, (struct recv_stat *)ptr);
+
+			/* fix Hardware RX data error, drop whole recv_buffer */
+			if (!rtw_hal_rcr_check(padapter, RCR_ACRC32) && pattrib->crc_err) {
+				/* #if !(MP_DRIVER==1) */
+				if (padapter->registrypriv.mp_mode == 0)
+					RTW_INFO("%s()-%d: RX Warning! rx CRC ERROR !!\n", __FUNCTION__, __LINE__);
+				/* #endif */
+				rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+				break;
+			}
+
+			pkt_offset = RXDESC_SIZE + pattrib->drvinfo_sz + pattrib->pkt_len;
+
+			if ((ptr + pkt_offset) > precvbuf->ptail) {
+				RTW_INFO("%s()-%d: : next pkt len(%p,%d) exceed ptail(%p)!\n", __FUNCTION__, __LINE__, ptr, pkt_offset, precvbuf->ptail);
+				rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+				break;
+			}
+
+			if ((pattrib->crc_err) || (pattrib->icv_err)) {
+#ifdef CONFIG_MP_INCLUDED
+				if (padapter->registrypriv.mp_mode == 1) {
+					if ((check_fwstate(&padapter->mlmepriv, WIFI_MP_STATE) == _TRUE)) { /* &&(padapter->mppriv.check_mp_pkt == 0)) */
+						if (pattrib->crc_err == 1)
+							padapter->mppriv.rx_crcerrpktcount++;
+					}
+				}
+#endif
+
+				RTW_INFO("%s: crc_err=%d icv_err=%d, skip!\n", __FUNCTION__, pattrib->crc_err, pattrib->icv_err);
+				rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+			} else {
+				ppkt = rtw_skb_clone(precvbuf->pskb);
+				if (ppkt == NULL) {
+					rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+					rtw_enqueue_recvbuf_to_head(precvbuf, &precvpriv->recv_buf_pending_queue);
+
+					/* The case of can't allocte skb is serious and may never be recovered, */
+					/* once bDriverStopped is enable, this task should be stopped. */
+					if (!rtw_is_drv_stopped(padapter)) {
+#ifdef PLATFORM_LINUX
+						tasklet_schedule(&precvpriv->recv_tasklet);
+#endif
+					}
+
+					return;
+				}
+
+				phdr->pkt = ppkt;
+				phdr->len = 0;
+				phdr->rx_head = precvbuf->phead;
+				phdr->rx_data = phdr->rx_tail = precvbuf->pdata;
+				phdr->rx_end = precvbuf->pend;
+
+				recvframe_put(precvframe, pkt_offset);
+				recvframe_pull(precvframe, RXDESC_SIZE + pattrib->drvinfo_sz);
+
+#ifdef CONFIG_RX_PACKET_APPEND_FCS
+				if (check_fwstate(&padapter->mlmepriv, WIFI_MONITOR_STATE) == _FALSE) {
+					if ((pattrib->pkt_rpt_type == NORMAL_RX) && rtw_hal_rcr_check(padapter, RCR_APPFCS)) {
+						recvframe_pull_tail(precvframe, IEEE80211_FCS_LEN);
+						pattrib->pkt_len -= IEEE80211_FCS_LEN;
+						ppkt->len = pattrib->pkt_len;
+					}
+				}
+#endif
+
+				/* move to drv info position */
+				ptr += RXDESC_SIZE;
+
+				/* update drv info */
+				if (rtw_hal_rcr_check(padapter, RCR_APP_BA_SSN)) {
+					/*					rtl8723s_update_bassn(padapter, pdrvinfo); */
+					ptr += 4;
+				}
+
+				if (pattrib->pkt_rpt_type == NORMAL_RX) /* Normal rx packet */
+					pre_recv_entry(precvframe, pattrib->physt ? ptr : NULL);
+				else { /* pkt_rpt_type == TX_REPORT1-CCX, TX_REPORT2-TX RTP,HIS_REPORT-USB HISR RTP */
+
+					/* enqueue recvframe to txrtp queue */
+					if (pattrib->pkt_rpt_type == TX_REPORT1)
+						RTW_INFO("rx CCX\n");
+					else if (pattrib->pkt_rpt_type == TX_REPORT2) {
+						/* RTW_INFO("rx TX RPT\n"); */
+						ODM_RA_TxRPT2Handle_8188E(
+							&pHalData->odmpriv,
+							precvframe->u.hdr.rx_data,
+							pattrib->pkt_len,
+							pattrib->MacIDValidEntry[0],
+							pattrib->MacIDValidEntry[1]
+						);
+
+					}
+					/*
+					else if(pattrib->pkt_rpt_type == HIS_REPORT){
+						RTW_INFO("rx USB HISR\n");
+					}*/
+
+					rtw_free_recvframe(precvframe, &precvpriv->free_recv_queue);
+
+				}
+			}
+
+			/* Page size of receive package is 128 bytes alignment =>DMA AGG */
+
+			pkt_offset = _RND128(pkt_offset);
+			precvbuf->pdata += pkt_offset;
+			ptr = precvbuf->pdata;
+
+		}
+
+		rtw_skb_free(precvbuf->pskb);
+		precvbuf->pskb = NULL;
+		rtw_enqueue_recvbuf(precvbuf, &precvpriv->free_recv_buf_queue);
+
+	} while (1);
+
+}
+#endif

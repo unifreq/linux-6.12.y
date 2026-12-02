@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config S9082C
+	tristate "SmartChip S9082C / S9082xs (02E7:9082) SDIO Wi-Fi support"
+	depends on MMC && CFG80211
+	select WIRELESS_EXT
+	select WEXT_PRIV
+	help
+	  Say Y or M here to build support for the SmartChip S9082C / S9082xs
+	  (SDIO ID 02e7:9082) 802.11n SDIO Wi-Fi chip.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called s9082c.
