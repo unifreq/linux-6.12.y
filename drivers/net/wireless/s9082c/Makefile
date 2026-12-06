@@ -117,7 +117,6 @@ s9082c-y := \
 	hal/rtl8188e/rtl8188e_cmd.o \
 	hal/rtl8188e/hal8188e_s_fw.o \
 	hal/rtl8188e/hal8188e_t_fw.o \
-	hal/rtl8188e/hal8188e_s9082c_fw.o \
 	hal/rtl8188e/hal8188e_s9082c_tables.o \
 	hal/rtl8188e/sdio/sdio_halinit.o \
 	hal/rtl8188e/sdio/rtl8189es_led.o \

@@ -156,6 +156,20 @@ static WLAN_PWR_CFG s9082c_card_enable_flow[] = {
 	{0xFFFF, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, 0, PWR_CMD_END, 0, 0}
 };
 
+static WLAN_PWR_CFG s9082c_card_disable_flow[] = {
+	{0x401F, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0xff, 0x00},
+	{0x4023, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0x08, 0x08},
+	{0x4005, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0x40, 0x40},
+	{0x4005, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, PWR_BASEADDR_MAC, PWR_CMD_POLLING, 0x40, 0x00},
+	{0x4026, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0x01, 0x01},
+	{0x4005, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0x18, 0x10},
+	{0x4007, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_SDIO_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0xff, 0x00},
+	{0x4041, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_SDIO_MSK, PWR_BASEADDR_MAC, PWR_CMD_WRITE, 0x08, 0x00},
+	{0x2086, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_SDIO_MSK, PWR_BASEADDR_SDIO, PWR_CMD_WRITE, 0x08, 0x08},
+	{0x2086, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_SDIO_MSK, PWR_BASEADDR_SDIO, PWR_CMD_POLLING, 0x04, 0x00},
+	{0xFFFF, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK, PWR_INTF_ALL_MSK, 0, PWR_CMD_END, 0, 0}
+};
+
 static u8 _CardEnable(PADAPTER padapter)
 {
 	u8 bMacPwrCtrlOn;
@@ -284,7 +298,16 @@ static void hal_poweroff_8188es(PADAPTER padapter)
 	}
 	RTW_INFO("=>%s\n", __FUNCTION__);
 	if (GET_HAL_DATA(padapter)->is_s9082) {
-		RTW_INFO("=>%s is_s9082: skip power down to avoid deadlock\n", __FUNCTION__);
+		bMacPwrCtrlOn = _FALSE;
+		rtw_hal_set_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
+
+		ret = HalPwrSeqCmdParsing(padapter, PWR_CUT_ALL_MSK, PWR_FAB_ALL_MSK,
+					  PWR_INTF_SDIO_MSK, s9082c_card_disable_flow);
+		if (ret == _FALSE)
+			RTW_INFO("%s: run s9082c CARD DISABLE flow fail!\n", __func__);
+
+		GET_HAL_DATA(padapter)->bFWReady = _FALSE;
+		RTW_INFO("<=%s (s9082c)\n", __FUNCTION__);
 		return;
 	}
 
@@ -1565,8 +1588,8 @@ static u32 rtl8188es_hal_init(PADAPTER padapter)
 	/* pHalData->PreRpwmVal = PlatformEFSdioLocalCmd52Read1Byte(Adapter, SDIO_REG_HRPWM1)&0x80; */
 
 	if (!pHalData->fw_ractrl) {
-		/* enable Tx report. */
-		rtw_write8(padapter,  REG_FWHW_TXQ_CTRL + 1, pHalData->is_s9082 ? 0xf0 : 0x0F);
+		/* enable Tx report (include MGMT CCX TX report bit 0x08 on S9082C). */
+		rtw_write8(padapter, REG_FWHW_TXQ_CTRL + 1, pHalData->is_s9082 ? 0xf8 : 0x0F);
 		/* tynli_test_tx_report. */
 		rtw_write16(padapter, REG_TX_RPT_TIME, pHalData->is_s9082 ? 0xbc0f : 0x3DF0);
 	}

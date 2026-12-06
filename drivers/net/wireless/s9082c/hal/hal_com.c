@@ -12436,10 +12436,12 @@ void rtw_var_set_basic_rate(PADAPTER padapter, u8 *val) {
 		temp_RRSR = s9082_bit_reverse32(temp_RRSR);
 	temp_RRSR &= 0xFFFF0000;
 	temp_RRSR |= BrateCfg;
-	if (pHalData->is_s9082)
+	if (pHalData->is_s9082) {
 		rtw_write32(padapter, REG_RRSR, s9082_bit_reverse32(temp_RRSR));
-	else
+		rtw_phydm_set_rrsr(padapter, temp_RRSR & 0xFFF0FFFF, FALSE);
+	} else {
 		rtw_phydm_set_rrsr(padapter, temp_RRSR, TRUE);
+	}
 
 	if (pHalData->is_s9082) {
 		u8 rrsr2 = s9082_bit_reverse8(rtw_read8(padapter, REG_RRSR + 2));

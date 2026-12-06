@@ -2168,13 +2168,21 @@ ReadEFuseByte(
 
 		retry = 0;
 		value32 = rtw_read32(Adapter, EFUSE_CTRL);
-		while (!(value32 & BIT(24)) && (retry < 10000)) {
+		while ((value32 != 0xffffffff) && !(value32 & BIT(24)) && (retry < 10000)) {
 			value32 = rtw_read32(Adapter, EFUSE_CTRL);
 			retry++;
+		}
+		if (value32 == 0xffffffff) {
+			*pbuf = 0xff;
+			return;
 		}
 
 		rtw_udelay_os(50);
 		value32 = rtw_read32(Adapter, EFUSE_CTRL);
+		if (value32 == 0xffffffff) {
+			*pbuf = 0xff;
+			return;
+		}
 		*pbuf = (u8)(value32 & 0xff);
 		return;
 	}
@@ -2288,22 +2296,32 @@ efuse_OneByteRead(
 	}
 
 	if (pHalData && pHalData->is_s9082) {
+		u32 value32;
+
 		rtw_write8(pAdapter, EFUSE_CTRL + 1, s9082_bit_reverse8((u8)(addr & 0xff)));
 		rtw_write8(pAdapter, EFUSE_CTRL + 2,
 			(rtw_read8(pAdapter, EFUSE_CTRL + 2) & 0x3f) |
 			s9082_bit_reverse8((u8)((addr >> 8) & 0x03)));
 		rtw_write8(pAdapter, EFUSE_CTRL + 3, rtw_read8(pAdapter, EFUSE_CTRL + 3) & 0xfe);
 
-		while (!(rtw_read32(pAdapter, EFUSE_CTRL) & BIT(24)) && (tmpidx < 10000))
+		value32 = rtw_read32(pAdapter, EFUSE_CTRL);
+		while ((value32 != 0xffffffff) && !(value32 & BIT(24)) && (tmpidx < 10000)) {
+			value32 = rtw_read32(pAdapter, EFUSE_CTRL);
 			tmpidx++;
+		}
+		if (value32 == 0xffffffff || tmpidx >= 10000) {
+			*data = 0xff;
+			return _FALSE;
+		}
 
 		rtw_udelay_os(50);
-		if (tmpidx < 10000) {
-			*data = (u8)(rtw_read32(pAdapter, EFUSE_CTRL) & 0xff);
-			return _TRUE;
+		value32 = rtw_read32(pAdapter, EFUSE_CTRL);
+		if (value32 == 0xffffffff) {
+			*data = 0xff;
+			return _FALSE;
 		}
-		*data = 0xff;
-		return _FALSE;
+		*data = (u8)(value32 & 0xff);
+		return _TRUE;
 	}
 
 #ifdef CONFIG_RTL8710B

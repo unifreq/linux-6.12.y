@@ -16,11 +16,11 @@
 
 #include <drv_types.h>
 #include <rtl8188e_hal.h>
+#include <linux/firmware.h>
 #ifdef CONFIG_SFW_SUPPORTED
 #include "hal8188e_s_fw.h"
 #endif
 #include "hal8188e_t_fw.h"
-#include "hal8188e_s9082c_fw.h"
 #include "hal8188e_s9082c_tables.h"
 
 
@@ -590,26 +590,32 @@ _FWDownloadEnable_8188E(
 		}
 	}
 }
+static inline u8 s9082c_nibswap(u8 b)
+{
+	return ((b & 0x0f) << 4) | (b >> 4);
+}
+
 #define MAX_REG_BOLCK_SIZE	196
 static int
 _BlockWrite(
 			PADAPTER	padapter,
-			void			*buffer,
+			const void		*buffer,
 			u32			buffSize
 )
 {
 	int ret = _SUCCESS;
+	BOOLEAN is_s9082 = GET_HAL_DATA(padapter)->is_s9082;
 
 	u32			blockSize_p1 = 4;	/* (Default) Phase #1 : PCI muse use 4-byte write to download FW */
 	u32			blockSize_p2 = 8;	/* Phase #2 : Use 8-byte, if Phase#1 use big size to write FW. */
 	u32			blockSize_p3 = 1;	/* Phase #3 : Use 1-byte, the remnant of FW image. */
 	u32			blockCount_p1 = 0, blockCount_p2 = 0, blockCount_p3 = 0;
 	u32			remainSize_p1 = 0, remainSize_p2 = 0;
-	u8			*bufferPtr	= (u8 *)buffer;
+	const u8		*bufferPtr	= (const u8 *)buffer;
 	u32			i = 0, offset = 0;
 #ifdef CONFIG_PCI_HCI
 	u8			remainFW[4] = {0, 0, 0, 0};
-	u8			*p = NULL;
+	const u8		*p = NULL;
 #endif
 
 #ifdef CONFIG_USB_HCI
@@ -624,9 +630,22 @@ _BlockWrite(
 
 	for (i = 0; i < blockCount_p1; i++) {
 #ifdef CONFIG_USB_HCI
-		ret = rtw_writeN(padapter, (FW_8188E_START_ADDRESS + i * blockSize_p1), blockSize_p1, (bufferPtr + i * blockSize_p1));
+		ret = rtw_writeN(padapter, (FW_8188E_START_ADDRESS + i * blockSize_p1), blockSize_p1, (u8 *)(bufferPtr + i * blockSize_p1));
 #else
-		ret = rtw_write32(padapter, (FW_8188E_START_ADDRESS + i * blockSize_p1), le32_to_cpu(*((u32 *)(bufferPtr + i * blockSize_p1))));
+		{
+			const u8 *p = bufferPtr + i * blockSize_p1;
+			u32 val32;
+
+			if (is_s9082) {
+				val32 = (u32)s9082c_nibswap(p[0]) |
+					((u32)s9082c_nibswap(p[1]) << 8) |
+					((u32)s9082c_nibswap(p[2]) << 16) |
+					((u32)s9082c_nibswap(p[3]) << 24);
+			} else {
+				val32 = le32_to_cpu(*((const u32 *)p));
+			}
+			ret = rtw_write32(padapter, (FW_8188E_START_ADDRESS + i * blockSize_p1), val32);
+		}
 #endif
 
 		if (ret == _FAIL)
@@ -634,15 +653,15 @@ _BlockWrite(
 	}
 
 #ifdef CONFIG_PCI_HCI
-	p = (u8 *)((u32 *)(bufferPtr + blockCount_p1 * blockSize_p1));
+	p = (const u8 *)((const u32 *)(bufferPtr + blockCount_p1 * blockSize_p1));
 	if (remainSize_p1) {
 		switch (remainSize_p1) {
 		case 3:
-			remainFW[2] = *(p + 2);
+			remainFW[2] = is_s9082 ? s9082c_nibswap(*(p + 2)) : *(p + 2);
 		case 2:
-			remainFW[1] = *(p + 1);
+			remainFW[1] = is_s9082 ? s9082c_nibswap(*(p + 1)) : *(p + 1);
 		case 1:
-			remainFW[0] = *(p);
+			remainFW[0] = is_s9082 ? s9082c_nibswap(*p) : *p;
 			ret = rtw_write32(padapter, (FW_8188E_START_ADDRESS + blockCount_p1 * blockSize_p1),
 					  le32_to_cpu(*(u32 *)remainFW));
 		}
@@ -663,7 +682,7 @@ _BlockWrite(
 
 #ifdef CONFIG_USB_HCI
 		for (i = 0; i < blockCount_p2; i++) {
-			ret = rtw_writeN(padapter, (FW_8188E_START_ADDRESS + offset + i * blockSize_p2), blockSize_p2, (bufferPtr + offset + i * blockSize_p2));
+			ret = rtw_writeN(padapter, (FW_8188E_START_ADDRESS + offset + i * blockSize_p2), blockSize_p2, (u8 *)(bufferPtr + offset + i * blockSize_p2));
 
 			if (ret == _FAIL)
 				goto exit;
@@ -679,7 +698,11 @@ _BlockWrite(
 
 
 		for (i = 0 ; i < blockCount_p3 ; i++) {
-			ret = rtw_write8(padapter, (FW_8188E_START_ADDRESS + offset + i), *(bufferPtr + offset + i));
+			u8 val8 = *(bufferPtr + offset + i);
+
+			if (is_s9082)
+				val8 = s9082c_nibswap(val8);
+			ret = rtw_write8(padapter, (FW_8188E_START_ADDRESS + offset + i), val8);
 
 			if (ret == _FAIL)
 				goto exit;
@@ -695,7 +718,7 @@ static int
 _PageWrite(
 			PADAPTER	padapter,
 			u32			page,
-			void			*buffer,
+			const void		*buffer,
 			u32			size
 )
 {
@@ -741,7 +764,7 @@ _FillDummy(
 static int
 _WriteFW(
 			PADAPTER	padapter,
-			void			*buffer,
+			const void		*buffer,
 			u32			size
 )
 {
@@ -749,7 +772,7 @@ _WriteFW(
 	int ret = _SUCCESS;
 	u32	pageNums, remainSize ;
 	u32	page, offset;
-	u8		*bufferPtr = (u8 *)buffer;
+	const u8	*bufferPtr = (const u8 *)buffer;
 
 #ifdef CONFIG_PCI_HCI
 	/* 20100120 Joseph: Add for 88CE normal chip. */
@@ -861,12 +884,12 @@ static s32 polling_fwdl_chksum(_adapter *adapter, u32 min_cnt, u32 timeout_ms)
 	do {
 		cnt++;
 		value32 = rtw_read32(adapter, REG_MCUFWDL);
-		if ((value32 & chk_bit) || RTW_CANNOT_IO(adapter))
+		if (value32 == 0xffffffff || (value32 & chk_bit) || RTW_CANNOT_IO(adapter))
 			break;
 		rtw_yield_os();
 	} while (rtw_get_passing_time_ms(start) < timeout_ms || cnt < min_cnt);
 
-	if (!(value32 & chk_bit))
+	if (value32 == 0xffffffff || !(value32 & chk_bit))
 		goto exit;
 
 	if (rtw_fwdl_test_trigger_chksum_fail())
@@ -892,6 +915,8 @@ static s32 _FWFreeToGo(_adapter *adapter, u32 min_cnt, u32 timeout_ms)
 
 	value32 = rtw_read32(adapter, REG_MCUFWDL);
 	RTW_INFO("_FWFreeToGo: initial REG_MCUFWDL=0x%08x\n", value32);
+	if (value32 == 0xffffffff)
+		goto exit;
 	if (is_s9082) {
 		value32 |= BIT6;
 		value32 &= ~BIT1;
@@ -908,12 +933,12 @@ static s32 _FWFreeToGo(_adapter *adapter, u32 min_cnt, u32 timeout_ms)
 	do {
 		cnt++;
 		value32 = rtw_read32(adapter, REG_MCUFWDL);
-		if ((value32 & ready_bit) || RTW_CANNOT_IO(adapter))
+		if (value32 == 0xffffffff || (value32 & ready_bit) || RTW_CANNOT_IO(adapter))
 			break;
 		rtw_yield_os();
 	} while (rtw_get_passing_time_ms(start) < timeout_ms || cnt < min_cnt);
 
-	if (!(value32 & ready_bit))
+	if (value32 == 0xffffffff || !(value32 & ready_bit))
 		goto exit;
 
 	if (rtw_fwdl_test_trigger_wintint_rdy_fail())
@@ -948,6 +973,7 @@ s32 rtl8188e_FirmwareDownload(PADAPTER padapter, BOOLEAN  bUsedWoWLANFw)
 	systime fwdl_start_time;
 	PHAL_DATA_TYPE	pHalData = GET_HAL_DATA(padapter);
 
+	const struct firmware *fw = NULL;
 	PRT_FIRMWARE_8188E	pFirmware = NULL;
 	PRT_8188E_FIRMWARE_HDR		pFwHdr = NULL;
 
@@ -981,7 +1007,7 @@ s32 rtl8188e_FirmwareDownload(PADAPTER padapter, BOOLEAN  bUsedWoWLANFw)
 #endif /* CONFIG_FILE_FWIMG */
 
 #ifdef CONFIG_FILE_FWIMG
-	if (rtw_is_file_readable(fwfilepath) == _TRUE) {
+	if (!pHalData->is_s9082 && rtw_is_file_readable(fwfilepath) == _TRUE) {
 		RTW_INFO("%s accquire FW from file:%s\n", __FUNCTION__, fwfilepath);
 		pFirmware->eFWSource = FW_SOURCE_IMG_FILE;
 	} else
@@ -1026,6 +1052,38 @@ s32 rtl8188e_FirmwareDownload(PADAPTER padapter, BOOLEAN  bUsedWoWLANFw)
 						"AP_WoWLAN", pFirmware->ulFwLength);
 			}
 #endif /*CONFIG_AP_WOWLAN*/
+		} else if (pHalData->is_s9082) {
+			struct device *dev = dvobj_to_dev(adapter_to_dvobj(padapter));
+			const RT_8188E_FIRMWARE_HDR *fw_hdr = NULL;
+			int fw_ret = -ENODEV;
+
+			if (dev)
+				fw_ret = request_firmware(&fw, "rtlwifi/rtl8188eufw.bin", dev);
+
+			if (fw_ret == 0 && fw && fw->size > 32 &&
+			    (fw->size - 32) <= FW_8188E_SIZE)
+				fw_hdr = (const RT_8188E_FIRMWARE_HDR *)fw->data;
+
+			if (fw_hdr && IS_FW_HEADER_EXIST_88E(fw_hdr)) {
+				pFirmware->szFwBuffer = (u8 *)fw->data;
+				pFirmware->ulFwLength = fw->size;
+				RTW_INFO("%s fw:rtlwifi/rtl8188eufw.bin, size: %u\n",
+					 __FUNCTION__, pFirmware->ulFwLength);
+			} else {
+				if (fw_ret == 0 && fw) {
+					RTW_INFO("%s: invalid rtlwifi/rtl8188eufw.bin (size=%zu), falling back to embedded 8188e_t_fw\n",
+						 __FUNCTION__, fw->size);
+					release_firmware(fw);
+					fw = NULL;
+				} else {
+					RTW_INFO("%s: request_firmware(rtlwifi/rtl8188eufw.bin) failed (%d), falling back to embedded 8188e_t_fw\n",
+						 __FUNCTION__, fw_ret);
+				}
+				pFirmware->szFwBuffer = array_mp_8188e_t_fw_nic;
+				pFirmware->ulFwLength = array_length_mp_8188e_t_fw_nic;
+				RTW_INFO("%s fw:S9082C_FALLBACK_8188E_T, size: %u\n",
+					 __FUNCTION__, pFirmware->ulFwLength);
+			}
 		} else {
 #ifdef CONFIG_SFW_SUPPORTED
 			if (IS_VENDOR_8188E_I_CUT_SERIES(padapter)) {
@@ -1033,23 +1091,20 @@ s32 rtl8188e_FirmwareDownload(PADAPTER padapter, BOOLEAN  bUsedWoWLANFw)
 				pFirmware->ulFwLength = array_length_mp_8188e_s_fw_nic;
 			} else
 #endif
-			if (pHalData->is_s9082) {
-				pFirmware->szFwBuffer = array_mp_s9082c_t_fw_nic;
-				pFirmware->ulFwLength = array_length_mp_s9082c_t_fw_nic;
-			} else {
+			{
 				pFirmware->szFwBuffer = array_mp_8188e_t_fw_nic;
 				pFirmware->ulFwLength = array_length_mp_8188e_t_fw_nic;
 			}
-			RTW_INFO("%s fw:%s, size: %d\n", __FUNCTION__, pHalData->is_s9082 ? "S9082C_NIC" : "NIC", pFirmware->ulFwLength);
+			RTW_INFO("%s fw:%s, size: %d\n", __FUNCTION__, "NIC", pFirmware->ulFwLength);
 		}
 		break;
 	}
 
-	tmp_fw_len = IS_VENDOR_8188E_I_CUT_SERIES(padapter) ? FW_8188E_SIZE_2 : FW_8188E_SIZE;
+	tmp_fw_len = (!pHalData->is_s9082 && IS_VENDOR_8188E_I_CUT_SERIES(padapter)) ? FW_8188E_SIZE_2 : FW_8188E_SIZE;
 
-	if ((pFirmware->ulFwLength - 32) > tmp_fw_len) {
+	if (pFirmware->ulFwLength <= 32 || (pFirmware->ulFwLength - 32) > tmp_fw_len) {
 		rtStatus = _FAIL;
-		RTW_ERR("Firmware size:%u exceed %u\n", pFirmware->ulFwLength, tmp_fw_len);
+		RTW_ERR("Firmware size:%u invalid or exceed %u\n", pFirmware->ulFwLength, tmp_fw_len);
 		goto exit;
 	}
 
@@ -1120,6 +1175,8 @@ fwdl_stat:
 		);
 
 exit:
+	if (fw)
+		release_firmware(fw);
 	if (pFirmware)
 		rtw_mfree((u8 *)pFirmware, sizeof(RT_FIRMWARE_8188E));
 
