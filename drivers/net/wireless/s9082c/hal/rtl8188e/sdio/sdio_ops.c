@@ -192,6 +192,21 @@ static u32 _cvrt2ftaddr(PADAPTER padapter, const u32 addr, u8 *pdeviceId, u16 *p
 	return ftaddr;
 }
 
+static bool s9082c_sdio_use_cmd52(PADAPTER padapter, u32 ftaddr, u8 deviceId, u16 offset)
+{
+	if ((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+		return true;
+
+	if (padapter && GET_HAL_DATA(padapter) && GET_HAL_DATA(padapter)->is_s9082) {
+		if ((ftaddr & 0x1f000) == 0x2000)
+			return true;
+		if ((deviceId == WLAN_IOREG_DEVICE_ID) && ((ftaddr & 0x1f000) == 0x15000))
+			return true;
+	}
+
+	return false;
+}
+
 static u8 _sdio_read8(PADAPTER padapter, u32 addr)
 {
 	struct intf_hdl *pintfhdl;
@@ -258,24 +273,21 @@ u32 _sdio_read32(PADAPTER padapter, u32 addr)
 	ftaddr = _cvrt2ftaddr(padapter, addr, &deviceId, &offset);
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
-	if (((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+	if (s9082c_sdio_use_cmd52(padapter, ftaddr, deviceId, offset)
 	    || (_FALSE == bMacPwrCtrlOn)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
 #endif
 	   ) {
 		err = _sd_cmd52_read(pintfhdl, ftaddr, 4, (u8 *)&val);
-#ifdef SDIO_DEBUG_IO
 		if (!err) {
-#endif
 			val = le32_to_cpu(val);
 			return val;
-#ifdef SDIO_DEBUG_IO
 		}
-
+#ifdef SDIO_DEBUG_IO
 		RTW_ERR("%s: Mac Power off, Read FAIL(%d)! addr=0x%x\n", __func__, err, addr);
-		return SDIO_ERR_VAL32;
 #endif
+		return SDIO_ERR_VAL32;
 	}
 
 	/* 4 bytes alignment */
@@ -320,24 +332,21 @@ static u32 sdio_read32(struct intf_hdl *pintfhdl, u32 addr)
 	ftaddr = _cvrt2ftaddr(padapter, addr, &deviceId, &offset);
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
-	if (((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+	if (s9082c_sdio_use_cmd52(padapter, ftaddr, deviceId, offset)
 	    || (_FALSE == bMacPwrCtrlOn)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
 #endif
 	   ) {
 		err = sd_cmd52_read(pintfhdl, ftaddr, 4, (u8 *)&val);
-#ifdef SDIO_DEBUG_IO
 		if (!err) {
-#endif
 			val = le32_to_cpu(val);
 			return val;
-#ifdef SDIO_DEBUG_IO
 		}
-
+#ifdef SDIO_DEBUG_IO
 		RTW_ERR("%s: Mac Power off, Read FAIL(%d)! addr=0x%x\n", __func__, err, addr);
-		return SDIO_ERR_VAL32;
 #endif
+		return SDIO_ERR_VAL32;
 	}
 
 	/* 4 bytes alignment */
@@ -382,7 +391,7 @@ static s32 sdio_readN(struct intf_hdl *pintfhdl, u32 addr, u32 cnt, u8 *pbuf)
 	ftaddr = _cvrt2ftaddr(padapter, addr, &deviceId, &offset);
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
-	if (((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+	if (s9082c_sdio_use_cmd52(padapter, ftaddr, deviceId, offset)
 	    || (_FALSE == bMacPwrCtrlOn)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
@@ -462,7 +471,7 @@ s32 _sdio_write32(PADAPTER padapter, u32 addr, u32 val)
 	ftaddr = _cvrt2ftaddr(padapter, addr, &deviceId, &offset);
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
-	if (((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+	if (s9082c_sdio_use_cmd52(padapter, ftaddr, deviceId, offset)
 	    || (_FALSE == bMacPwrCtrlOn)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
@@ -528,7 +537,7 @@ static s32 sdio_write32(struct intf_hdl *pintfhdl, u32 addr, u32 val)
 	ftaddr = _cvrt2ftaddr(padapter, addr, &deviceId, &offset);
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
-	if (((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+	if (s9082c_sdio_use_cmd52(padapter, ftaddr, deviceId, offset)
 	    || (_FALSE == bMacPwrCtrlOn)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
@@ -593,7 +602,7 @@ static s32 sdio_writeN(struct intf_hdl *pintfhdl, u32 addr, u32 cnt, u8 *pbuf)
 	ftaddr = _cvrt2ftaddr(padapter, addr, &deviceId, &offset);
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
-	if (((deviceId == WLAN_IOREG_DEVICE_ID) && ((offset & 0xFFF) < 0x100))
+	if (s9082c_sdio_use_cmd52(padapter, ftaddr, deviceId, offset)
 	    || (_FALSE == bMacPwrCtrlOn)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
@@ -790,6 +799,7 @@ s32 _sdio_local_read(
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
 	if ((_FALSE == bMacPwrCtrlOn)
+	    || (GET_HAL_DATA(padapter) && GET_HAL_DATA(padapter)->is_s9082)
 #ifdef CONFIG_LPS_LCLK
 	    /*		|| (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode) */
 #endif
@@ -836,6 +846,7 @@ s32 sdio_local_read(
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
 	if ((_FALSE == bMacPwrCtrlOn)
+	    || (GET_HAL_DATA(padapter) && GET_HAL_DATA(padapter)->is_s9082)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
 #endif
@@ -887,6 +898,7 @@ s32 _sdio_local_write(
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
 	if ((_FALSE == bMacPwrCtrlOn)
+	    || (GET_HAL_DATA(padapter) && GET_HAL_DATA(padapter)->is_s9082)
 #ifdef CONFIG_LPS_LCLK
 	    /*		|| (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode) */
 #endif
@@ -937,6 +949,7 @@ s32 sdio_local_write(
 
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
 	if ((_FALSE == bMacPwrCtrlOn)
+	    || (GET_HAL_DATA(padapter) && GET_HAL_DATA(padapter)->is_s9082)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
 #endif
@@ -1013,12 +1026,13 @@ static u32 SdioLocalCmd53Read4Byte(PADAPTER padapter, u32 addr)
 	HalSdioGetCmdAddr8723ASdio(padapter, SDIO_LOCAL_DEVICE_ID, addr, &addr);
 	rtw_hal_get_hwreg(padapter, HW_VAR_APFM_ON_MAC, &bMacPwrCtrlOn);
 	if ((_FALSE == bMacPwrCtrlOn)
+	    || (GET_HAL_DATA(padapter) && GET_HAL_DATA(padapter)->is_s9082)
 #ifdef CONFIG_LPS_LCLK
 	    || (_TRUE == adapter_to_pwrctl(padapter)->bFwCurrentInPSMode)
 #endif
 	   ) {
-		sd_cmd52_read(pintfhdl, addr, 4, (u8 *)&val);
-		val = le32_to_cpu(val);
+		s32 err = sd_cmd52_read(pintfhdl, addr, 4, (u8 *)&val);
+		val = err ? SDIO_ERR_VAL32 : le32_to_cpu(val);
 	} else
 		val = sd_read32(pintfhdl, addr, NULL);
 

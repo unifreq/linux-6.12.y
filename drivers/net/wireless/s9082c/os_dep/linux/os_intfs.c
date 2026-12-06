@@ -25,6 +25,9 @@ MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Realtek Wireless Lan Driver");
 MODULE_AUTHOR("Realtek Semiconductor Corp.");
 MODULE_VERSION(DRIVERVERSION);
+#ifdef CONFIG_RTL8188E
+MODULE_FIRMWARE("rtlwifi/rtl8188eufw.bin");
+#endif
 
 /* module param defaults */
 int rtw_chip_version = 0x00;
