@@ -507,8 +507,12 @@ s32 _dequeue_writeport(PADAPTER padapter)
 
 	pxmitbuf = select_and_dequeue_pending_xmitbuf(padapter);
 
-	if (pxmitbuf == NULL)
+	if (pxmitbuf == NULL) {
+		#ifndef CONFIG_SDIO_TX_ENABLE_AVAL_INT
+		pxmitpriv->sdio_tx_fifo_stall_cnt = 0;
+		#endif
 		return _TRUE;
+	}
 
 	deviceId = ffaddr2deviceId(pdvobjpriv, pxmitbuf->ff_hwaddr);
 
@@ -571,12 +575,21 @@ query_free_page:
 		}
 #else /* CONFIG_SDIO_TX_ENABLE_AVAL_INT */
 		polling_num++;
-		if ((polling_num % 10) == 0) {/* or 80 */
+		if (polling_num >= 2) {
+			u32 delay_us;
 
 			enqueue_pending_xmitbuf_to_head(pxmitpriv, pxmitbuf);
+			pxmitpriv->sdio_tx_fifo_stall_cnt++;
+			if (pxmitpriv->sdio_tx_fifo_stall_cnt <= 20)
+				delay_us = 50;
+			else if (pxmitpriv->sdio_tx_fifo_stall_cnt <= 60)
+				delay_us = 150;
+			else
+				delay_us = 500;
 			#ifdef DBG_TX_FREE_PAGE
-			RTW_INFO("DQWP FIFO starvation!(%d), len:%u, agg:%u, req %s:%u, cur H:%u, M:%u, L:%u, P:%u\n"
-				, polling_num, pxmitbuf->len, pxmitbuf->agg_num
+			RTW_INFO("DQWP FIFO starvation!(%u, stall:%u, delay:%uus), len:%u, agg:%u, req %s:%u, cur H:%u, M:%u, L:%u, P:%u\n"
+				, polling_num, pxmitpriv->sdio_tx_fifo_stall_cnt, delay_us
+				, pxmitbuf->len, pxmitbuf->agg_num
 				, sdio_tx_queue_str(PageIdx), pxmitbuf->pg_num
 				, hal_data->SdioTxFIFOFreePage[HI_QUEUE_IDX]
 				, hal_data->SdioTxFIFOFreePage[MID_QUEUE_IDX]
@@ -584,7 +597,7 @@ query_free_page:
 				, hal_data->SdioTxFIFOFreePage[PUBLIC_QUEUE_IDX]
 			);
 			#endif
-			rtw_usleep_os(50);
+			rtw_usleep_os(delay_us);
 			return _FALSE;
 		}
 
@@ -593,6 +606,10 @@ query_free_page:
 		goto query_free_page;
 #endif /* CONFIG_SDIO_TX_ENABLE_AVAL_INT */
 	}
+
+#ifndef CONFIG_SDIO_TX_ENABLE_AVAL_INT
+	pxmitpriv->sdio_tx_fifo_stall_cnt = 0;
+#endif
 
 	if (rtw_sdio_wait_enough_TxOQT_space(padapter, pxmitbuf->agg_num) == _FALSE)
 		goto free_xmitbuf;
@@ -1524,6 +1541,9 @@ s32 rtl8188es_init_xmit_priv(PADAPTER padapter)
 	_rtw_init_sema(&pxmitpriv->SdioXmitSema, 0);
 	#ifdef SDIO_FREE_XMIT_BUF_SEMA
 	_rtw_init_sema(&pxmitpriv->sdio_free_xmitbuf_sema, pxmitpriv->free_xmitbuf_cnt);
+	#endif
+	#ifndef CONFIG_SDIO_TX_ENABLE_AVAL_INT
+	pxmitpriv->sdio_tx_fifo_stall_cnt = 0;
 	#endif
 
 #endif /* CONFIG_SDIO_TX_TASKLET */

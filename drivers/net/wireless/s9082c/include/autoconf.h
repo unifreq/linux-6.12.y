@@ -134,7 +134,8 @@
 #define CONFIG_TX_AGGREGATION
 /* #define CONFIG_SDIO_TX_TASKLET */
 #define CONFIG_SDIO_RX_COPY
-#define CONFIG_SDIO_TX_ENABLE_AVAL_INT
+/* S9082C hardware does not generate SDIO_HISR_AVAL IRQ; keep SEMA active to avoid RTWHALXT spin */
+/* #define CONFIG_SDIO_TX_ENABLE_AVAL_INT */
 #define SDIO_FREE_XMIT_BUF_SEMA
 /*
  * Others
