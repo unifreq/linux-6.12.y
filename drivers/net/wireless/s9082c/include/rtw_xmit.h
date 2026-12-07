@@ -820,6 +820,9 @@ struct	xmit_priv	{
 	#ifdef SDIO_FREE_XMIT_BUF_SEMA
 	_sema		sdio_free_xmitbuf_sema;
 	#endif
+	#ifndef CONFIG_SDIO_TX_ENABLE_AVAL_INT
+	u32		sdio_tx_fifo_stall_cnt;
+	#endif
 #endif /* CONFIG_SDIO_TX_TASKLET */
 #endif /* CONFIG_SDIO_HCI */
 
