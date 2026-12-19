@@ -125,7 +125,7 @@ void phydm_h2C_debug(void *dm_void, char input[][16], u32 *_used,
 	u8 phydm_h2c_id = 0;
 
 	for (i = 0; i < 8; i++) {
-		if (input[i + 1]) {
+		if (input[i + 1][0]) {
 			PHYDM_SSCANF(input[i + 1], DCMD_HEX, &dm_value[i]);
 			input_idx++;
 		}
@@ -193,7 +193,7 @@ void phydm_ra_debug(void *dm_void, char input[][16], u32 *_used, char *output,
 	u8 i = 0;
 
 	for (i = 0; i < 5; i++) {
-		if (input[i + 1])
+		if (input[i + 1][0])
 			PHYDM_SSCANF(input[i + 1], DCMD_DECIMAL, &var[i]);
 	}
 
@@ -1584,7 +1584,7 @@ u8 phydm_rssi_lv_dec(void *dm_void, u32 rssi, u8 ratr_state)
 	return new_rssi_lv;
 }
 
-static enum phydm_qam_order phydm_get_ofdm_qam_order(void *dm_void, u8 rate_idx)
+static __maybe_unused enum phydm_qam_order phydm_get_ofdm_qam_order(void *dm_void, u8 rate_idx)
 {
 	u8 tmp_idx = rate_idx;
 	enum phydm_qam_order qam_order = PHYDM_QAM_BPSK;

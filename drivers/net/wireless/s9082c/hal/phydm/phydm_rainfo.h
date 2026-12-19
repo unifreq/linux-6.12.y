@@ -235,6 +235,8 @@ u8 phydm_rate_order_compute(void *dm_void, u8 rate_idx);
 
 void phydm_rrsr_set_register(void *dm_void, u32 rrsr_val);
 
+void phydm_fw_fix_rate(void *dm_void, u8 en, u8 macid, u8 bw, u8 rate);
+
 void phydm_ra_info_watchdog(void *dm_void);
 
 void phydm_rrsr_en(void *dm_void, boolean en_rrsr);

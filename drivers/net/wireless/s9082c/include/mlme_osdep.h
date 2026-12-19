@@ -15,6 +15,10 @@
 #ifndef	__MLME_OSDEP_H_
 #define __MLME_OSDEP_H_
 
+void indicate_wx_scan_complete_event(_adapter *padapter);
+void rtw_indicate_wx_assoc_event(_adapter *padapter);
+void rtw_indicate_wx_disassoc_event(_adapter *padapter);
+
 extern void rtw_os_indicate_disconnect(_adapter *adapter, u16 reason, u8 locally_generated);
 extern void rtw_os_indicate_connect(_adapter *adapter);
 void rtw_os_indicate_scan_done(_adapter *padapter, bool aborted);

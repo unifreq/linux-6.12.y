@@ -207,7 +207,7 @@ static bool s9082c_sdio_use_cmd52(PADAPTER padapter, u32 ftaddr, u8 deviceId, u1
 	return false;
 }
 
-static u8 _sdio_read8(PADAPTER padapter, u32 addr)
+static __maybe_unused u8 _sdio_read8(PADAPTER padapter, u32 addr)
 {
 	struct intf_hdl *pintfhdl;
 	u32 ftaddr;
@@ -987,7 +987,7 @@ u8 SdioLocalCmd52Read1Byte(PADAPTER padapter, u32 addr)
 	return val;
 }
 
-static u16 SdioLocalCmd52Read2Byte(PADAPTER padapter, u32 addr)
+static __maybe_unused u16 SdioLocalCmd52Read2Byte(PADAPTER padapter, u32 addr)
 {
 	struct intf_hdl *pintfhdl;
 	u16 val = 0;
@@ -1048,7 +1048,7 @@ void SdioLocalCmd52Write1Byte(PADAPTER padapter, u32 addr, u8 v)
 	sd_cmd52_write(pintfhdl, addr, 1, &v);
 }
 
-static void SdioLocalCmd52Write2Byte(PADAPTER padapter, u32 addr, u16 v)
+static __maybe_unused void SdioLocalCmd52Write2Byte(PADAPTER padapter, u32 addr, u16 v)
 {
 	struct intf_hdl *pintfhdl;
 
@@ -1221,7 +1221,7 @@ void InitInterrupt8188ESdio(PADAPTER padapter)
  *
  *	Created by Roger, 2011.02.11.
  *   */
-static void ClearInterrupt8723ASdio(PADAPTER padapter)
+static __maybe_unused void ClearInterrupt8723ASdio(PADAPTER padapter)
 {
 	u32 tmp = 0;
 	tmp = SdioLocalCmd52Read4Byte(padapter, SDIO_REG_HISR);

@@ -326,7 +326,7 @@ void phydm_config_cck_tx_path(void *dm_void, enum bb_path path)
 #endif
 }
 
-static void phydm_config_trx_path_v2(void *dm_void, char input[][16], u32 *_used,
+static __maybe_unused void phydm_config_trx_path_v2(void *dm_void, char input[][16], u32 *_used,
 			      char *output, u32 *_out_len)
 {
 #if (RTL8822B_SUPPORT || RTL8197F_SUPPORT || RTL8192F_SUPPORT ||\
@@ -347,7 +347,7 @@ static void phydm_config_trx_path_v2(void *dm_void, char input[][16], u32 *_used
 		return;
 
 	for (i = 0; i < 5; i++) {
-		if (input[i + 1]) {
+		if (input[i + 1][0]) {
 			PHYDM_SSCANF(input[i + 1], DCMD_HEX, &val[i]);
 			input_idx++;
 		}
@@ -391,7 +391,7 @@ static void phydm_config_trx_path_v2(void *dm_void, char input[][16], u32 *_used
 #endif
 }
 
-static void phydm_config_trx_path_v1(void *dm_void, char input[][16], u32 *_used,
+static __maybe_unused void phydm_config_trx_path_v1(void *dm_void, char input[][16], u32 *_used,
 			      char *output, u32 *_out_len)
 {
 #if (RTL8192E_SUPPORT || RTL8812A_SUPPORT)
@@ -406,7 +406,7 @@ static void phydm_config_trx_path_v1(void *dm_void, char input[][16], u32 *_used
 		return;
 
 	for (i = 0; i < 5; i++) {
-		if (input[i + 1]) {
+		if (input[i + 1][0]) {
 			PHYDM_SSCANF(input[i + 1], DCMD_HEX, &val[i]);
 			input_idx++;
 		}
@@ -1699,7 +1699,7 @@ void phydm_nbi_debug(void *dm_void, char input[][16], u32 *_used, char *output,
 	else
 		idx_lmt = 5;
 	for (i = 0; i < idx_lmt; i++) {
-		if (input[i + 1]) {
+		if (input[i + 1][0]) {
 			PHYDM_SSCANF(input[i + 1], DCMD_DECIMAL, &val[i]);
 			input_idx++;
 		}
@@ -1791,7 +1791,7 @@ void phydm_csi_debug(void *dm_void, char input[][16], u32 *_used, char *output,
 		idx_lmt = 5;
 
 	for (i = 0; i < idx_lmt; i++) {
-		if (input[i + 1]) {
+		if (input[i + 1][0]) {
 			PHYDM_SSCANF(input[i + 1], DCMD_DECIMAL, &val[i]);
 			input_idx++;
 		}

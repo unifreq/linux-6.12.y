@@ -27,6 +27,8 @@
 #define GET_MY_HWADDR(padapter)		(adapter_mac_addr(padapter))
 #endif /* rtw_wifi_driver */
 
+void netdev_br_init(struct net_device *netdev);
+
 #define NAT25_HASH_BITS		4
 #define NAT25_HASH_SIZE		(1 << NAT25_HASH_BITS)
 #define NAT25_AGEING_TIME	300

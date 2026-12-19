@@ -95,6 +95,10 @@ struct txpwrtrack_cfg {
 	func_set_xtal odm_txxtaltrack_set_xtal;
 };
 
+struct dm_struct;
+
+void odm_iq_calibrate(struct dm_struct *dm);
+
 void configure_txpower_track(void *dm_void, struct txpwrtrack_cfg *config);
 
 void odm_clear_txpowertracking_state(void *dm_void);

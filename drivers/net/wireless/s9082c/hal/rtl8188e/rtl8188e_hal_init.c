@@ -2958,7 +2958,7 @@ static s32 _LLTWrite(PADAPTER padapter, u32 address, u32 data)
 	return status;
 }
 
-static u8 _LLTRead(PADAPTER padapter, u32 address)
+static __maybe_unused u8 _LLTRead(PADAPTER padapter, u32 address)
 {
 	s32	count = POLLING_LLT_THRESHOLD;
 	u32	value;

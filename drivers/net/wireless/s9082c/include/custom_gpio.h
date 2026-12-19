@@ -27,6 +27,14 @@ typedef enum cust_gpio_modes {
 	WLAN_BT_PWDN_OFF
 } cust_gpio_modes_t;
 
+struct net_device;
+
+u8 rtw_get_gpio(struct net_device *netdev, u8 gpio_num);
+int rtw_set_gpio_output_value(struct net_device *netdev, u8 gpio_num, bool isHigh);
+int rtw_config_gpio(struct net_device *netdev, u8 gpio_num, bool isOutput);
+int rtw_register_gpio_interrupt(struct net_device *netdev, int gpio_num, void (*callback)(u8 level));
+int rtw_disable_gpio_interrupt(struct net_device *netdev, int gpio_num);
+
 extern int rtw_wifi_gpio_init(void);
 extern int rtw_wifi_gpio_deinit(void);
 extern void rtw_wifi_gpio_wlan_ctrl(int onoff);

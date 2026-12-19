@@ -166,7 +166,7 @@ static void phydm_set_atc_status(void *dm_void, boolean atc_status)
 	cfo_track->is_atc_status = atc_status;
 }
 
-static boolean
+static __maybe_unused boolean
 phydm_get_atc_status(void *dm_void)
 {
 	boolean atc_status = false;
