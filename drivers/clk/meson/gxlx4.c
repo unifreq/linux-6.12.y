@@ -904,7 +904,15 @@ static struct clk_regmap gxlx4_axi_clk = {
 			&gxlx4_axi_clk_1.hw
 		},
 		.num_parents = 2,
-		.flags = CLK_SET_RATE_PARENT,
+		/*
+		 * Final AXI bus mux. axi_clk_0/1 are already CLK_IS_CRITICAL,
+		 * but that flag does not propagate to this mux: without its own
+		 * CLK_IS_CRITICAL, clk_disable_unused() would gate the mux and
+		 * stop the AXI bus even though its parents stay running. This
+		 * bus clock has no consumer in the device tree, so it must be
+		 * protected explicitly.
+		 */
+		.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
 	},
 };
 

@@ -98,6 +98,8 @@ struct phydm_api_stuc {
  * 1  function prototype
  * 1 ============================================================
  */
+u8 config_phydm_read_txagc_n(void *dm_void, enum rf_path path, u8 hw_rate);
+
 void phydm_reset_bb_hw_cnt(void *dm_void);
 
 void phydm_dynamic_ant_weighting(void *dm_void);

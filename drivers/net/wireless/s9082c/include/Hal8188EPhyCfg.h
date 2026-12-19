@@ -16,6 +16,8 @@
 #define __INC_HAL8188EPHYCFG_H__
 
 
+struct dm_struct;
+
 /*--------------------------Define Parameters-------------------------------*/
 #define LOOP_LIMIT				5
 #define MAX_STALL_TIME			50		/* us */

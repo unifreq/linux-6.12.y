@@ -78,6 +78,10 @@ uint loadparam(_adapter *adapter);
 
 #ifdef PLATFORM_LINUX
 int rtw_ioctl(struct net_device *dev, struct ifreq *rq, int cmd);
+int rtw_change_ifname(_adapter *padapter, const char *ifname);
+int pm_netdev_open(struct net_device *pnetdev, u8 bnormal);
+int pm_netdev_close(struct net_device *pnetdev, u8 bnormal);
+int rtw_resume_process(_adapter *padapter);
 
 int rtw_init_netdev_name(struct net_device *pnetdev, const char *ifname);
 struct net_device *rtw_init_netdev(_adapter *padapter);

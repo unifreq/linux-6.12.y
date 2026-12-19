@@ -16,6 +16,7 @@
 
 #include <drv_types.h>
 #include <hal_data.h>
+#include <custom_gpio.h>
 
 /* S9082C-DIAG (fix-test) */
 extern int rtw_s9082_force_active_h2c;	/* core/rtw_mlme_ext.c */

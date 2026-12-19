@@ -952,7 +952,7 @@ static void _InitInterrupt(PADAPTER padapter)
 
 }
 
-static void _InitRDGSetting(PADAPTER padapter)
+static __maybe_unused void _InitRDGSetting(PADAPTER padapter)
 {
 	rtw_write8(padapter, REG_RD_CTRL, 0xFF);
 	rtw_write16(padapter, REG_RD_NAV_NXT, 0x200);

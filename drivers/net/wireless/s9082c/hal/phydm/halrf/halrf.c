@@ -797,7 +797,7 @@ void halrf_support_ability_debug(void *dm_void, char input[][16], u32 *_used,
 	u8 i;
 
 	for (i = 0; i < 5; i++)
-		if (input[i + 1])
+		if (input[i + 1][0])
 			PHYDM_SSCANF(input[i + 2], DCMD_DECIMAL, &dm_value[i]);
 
 	if (dm_value[0] == 100) {
@@ -860,7 +860,7 @@ void halrf_support_band_shift_debug(void *dm_void, char input[][16], u32 *_used,
 
 #if (RTL8192F_SUPPORT == 1)
 	for (i = 0; i < 7; i++)
-		if (input[i + 1])
+		if (input[i + 1][0])
 			PHYDM_SSCANF(input[i + 2], DCMD_DECIMAL, &dm_value[i]);
 
 	if (!(rf->rf_supportability & HAL_2GBAND_SHIFT)) {
@@ -2832,7 +2832,7 @@ halrf_config_rfk_with_header_file(void *dm_void, u32 config_type)
 	return result;
 }
 
-static void halrf_txgapk_trigger(void *dm_void)
+static __maybe_unused void halrf_txgapk_trigger(void *dm_void)
 {
 	struct dm_struct *dm = (struct dm_struct *)dm_void;
 	struct _hal_rf_ *rf = &dm->rf_table;

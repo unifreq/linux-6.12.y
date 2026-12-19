@@ -1308,7 +1308,7 @@ exit:
 	return bias;
 }
 
-static void
+static __maybe_unused void
 PHY_ScanOperationBackup8188E(
 		PADAPTER	Adapter,
 		u8		Operation

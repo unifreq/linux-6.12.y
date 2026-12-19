@@ -682,6 +682,8 @@ u8 rtw_mp_set_antdiv(PADAPTER padapter, BOOLEAN bMain);
 #endif
 void	SetChannel(PADAPTER pAdapter);
 void	SetBandwidth(PADAPTER pAdapter);
+u8	MgntQuery_NssTxRate(u16 Rate);
+
 int	SetTxPower(PADAPTER pAdapter);
 void	SetAntenna(PADAPTER pAdapter);
 void	SetDataRate(PADAPTER pAdapter);

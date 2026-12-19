@@ -1175,8 +1175,6 @@ static void rtw_dev_shutdown(struct device *dev)
 }
 #endif
 
-extern int pm_netdev_open(struct net_device *pnetdev, u8 bnormal);
-extern int pm_netdev_close(struct net_device *pnetdev, u8 bnormal);
 
 static int rtw_sdio_suspend(struct device *dev)
 {
