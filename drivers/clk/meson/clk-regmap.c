@@ -386,5 +386,18 @@ MODULE_DESCRIPTION("Amlogic regmap backed clock driver");
 MODULE_AUTHOR("Jerome Brunet <jbrunet@baylibre.com>");
 MODULE_LICENSE("GPL v2");
 
-/* vendor-tree global (extern in clk-regmap.h) */
-int bypass_clk_disable = 1;
+/*
+ * vendor-tree global (extern in clk-regmap.h)
+ *
+ * Default to 0 so that meson_clk_pll_disable(), meson_secure_pll_v2_disable(),
+ * clk_regmap_gate_disable() and sclk_div_disable() perform their normal
+ * hardware operations. Leaving this at 1 keeps every Amlogic CPU PLL enabled
+ * across rate changes, so meson_clk_pll_set_rate() writes new m/n values into a
+ * running PLL and meson_clk_pll_enable() then returns early without resetting
+ * the PLL or waiting for lock. On S905X2 (G12A) that makes cpufreq feed the CPU
+ * from an unlocked PLL and causes random memory corruption at boot.
+ *
+ * Clocks that genuinely must stay enabled (e.g. the GXLX4 AXI bus) are marked
+ * CLK_IS_CRITICAL / CLK_IGNORE_UNUSED instead of relying on this global switch.
+ */
+int bypass_clk_disable = 0;
